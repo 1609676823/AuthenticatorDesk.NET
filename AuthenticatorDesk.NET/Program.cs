@@ -12,7 +12,7 @@ internal static class Program
 {
     // Release metadata: update AppVersion here for each application release.
     internal const string AppName = "AuthenticatorDesk";
-    internal const string AppVersion = "1.0.4";
+    internal const string AppVersion = "1.0.5";
     internal const string GitHubRepositoryUrl =
         "https://github.com/1609676823/AuthenticatorDesk.NET";
 
@@ -21,30 +21,30 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        bool restartRequested;
+        using (var instance = new SingleInstanceCoordinator(InstanceMutexName))
+        {
+            if (!instance.TryAcquireOrActivate())
+            {
+                return;
+            }
+
+            restartRequested = RunApplication(args, instance.ActivationRequest);
+        }
+
+        if (restartRequested)
+        {
+            RestartProcess();
+        }
+    }
+
+    private static bool RunApplication(string[] args, WaitHandle activationRequest)
+    {
         var storedLanguage = LanguagePreferenceStore.Load();
         L.Initialize(storedLanguage);
 
         ApplicationConfiguration.Initialize();
-        using var instanceMutex = new Mutex(
-            initiallyOwned: true,
-            InstanceMutexName,
-            out var isFirstInstance);
-        if (!isFirstInstance)
-        {
-            MessageBox.Show(
-                L.Get("App.AlreadyRunning"),
-                AppName,
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
-            return;
-        }
-
         ThemePaletteService.Apply(AppThemeMode.Dark);
-        if (!PrepareApplicationPaths())
-        {
-            return;
-        }
-
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, eventArgs) =>
             HandleFatalException(
@@ -58,11 +58,17 @@ internal static class Program
                 eventArgs.ExceptionObject as Exception ??
                 new InvalidOperationException(L.Get("Error.UnknownUnhandled")));
 
+        using var activation = new WindowActivation(activationRequest);
+        if (!PrepareApplicationPaths())
+        {
+            return false;
+        }
+
         using var vault = new VaultService(ApplicationPaths.VaultFile);
         var payload = OpenVault(vault);
         if (payload is null)
         {
-            return;
+            return false;
         }
 
         try
@@ -77,12 +83,9 @@ internal static class Program
                 argument.Equals("--minimized", StringComparison.OrdinalIgnoreCase) ||
                 argument.Equals("/minimized", StringComparison.OrdinalIgnoreCase));
             using var mainForm = new MainForm(vault, payload, startMinimized);
+            activation.Attach(mainForm);
             Application.Run(mainForm);
-            if (mainForm.RestartRequested)
-            {
-                instanceMutex.ReleaseMutex();
-                RestartProcess();
-            }
+            return mainForm.RestartRequested;
         }
         catch (Exception exception)
         {
@@ -90,6 +93,7 @@ internal static class Program
                 "APPLICATION_START_FAILED",
                 "Diagnostics.Context.StartupFailure",
                 exception);
+            return false;
         }
     }
 

@@ -44,6 +44,7 @@ public sealed class MainForm : MainFormVisualBase
     private bool _settingsVisible;
     private bool _loaded;
     private bool _updatingWindowState;
+    private FormWindowState _windowStateBeforeMinimize = FormWindowState.Normal;
     private bool _updatingTopMostControls;
     private bool _topMostChangedWhileLocked;
     private bool _showEmptyState;
@@ -194,6 +195,11 @@ public sealed class MainForm : MainFormVisualBase
         Resize += (_, _) =>
         {
             LayoutShell();
+            if (WindowState != FormWindowState.Minimized)
+            {
+                _windowStateBeforeMinimize = WindowState;
+            }
+
             if (!_loaded || _updatingWindowState)
             {
                 return;
@@ -214,7 +220,13 @@ public sealed class MainForm : MainFormVisualBase
 
                 if (_payload.Settings.MinimizeToTray)
                 {
-                    BeginInvoke(HideToTray);
+                    BeginInvoke(() =>
+                    {
+                        if (WindowState == FormWindowState.Minimized)
+                        {
+                            HideToTray();
+                        }
+                    });
                 }
             }
             else if (WindowState is
@@ -3855,24 +3867,34 @@ public sealed class MainForm : MainFormVisualBase
         ShowInTaskbar = false;
     }
 
-    private void ShowFromTray()
+    internal void ShowFromTray()
     {
-        if (IsDisposed)
+        if (IsDisposed || Disposing || _forceExit)
         {
             return;
         }
 
-        ShowInTaskbar = true;
-        Show();
+        var restoreState = _windowStateBeforeMinimize;
         _updatingWindowState = true;
-        if (WindowState == FormWindowState.Minimized)
+        try
         {
-            WindowState = FormWindowState.Normal;
+            ShowInTaskbar = true;
+            if (!Visible)
+            {
+                Show();
+            }
+
+            if (WindowState == FormWindowState.Minimized)
+            {
+                WindowState = restoreState;
+            }
+        }
+        finally
+        {
+            _updatingWindowState = false;
         }
 
-        _updatingWindowState = false;
-        Activate();
-        BringToFront();
+        WindowActivation.Activate(Handle);
     }
 
     private void ExitApplication()

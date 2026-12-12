@@ -211,6 +211,14 @@ public sealed class SmokeTests : IDisposable
         RunOnStaThread(() => TestApplicationBrandIcon(_testRoot));
 
     [Fact]
+    public void DuplicateLaunchRestoresExistingWindow() =>
+        RunOnStaThread(() => TestDuplicateLaunchRestoresExistingWindow(_testRoot));
+
+    [Fact]
+    public void SingleInstanceOwnershipCanTransfer() =>
+        RunOnStaThread(TestSingleInstanceOwnershipCanTransfer);
+
+    [Fact]
     public void WindowLayoutPreferences() =>
         RunOnStaThread(() => TestWindowLayoutPreferences(_testRoot));
 
@@ -2366,6 +2374,97 @@ public sealed class SmokeTests : IDisposable
             IconFingerprint(expectedTrayIcon),
             IconFingerprint(trayIcon.Icon!),
             "Tray notification uses the embedded small application icon");
+    }
+
+    private static void TestDuplicateLaunchRestoresExistingWindow(string testRoot)
+    {
+        var name = @"Local\AuthenticatorDesk.ActivationTest." + Guid.NewGuid().ToString("N");
+        using var primary = new SingleInstanceCoordinator(name);
+        Check(primary.TryAcquireOrActivate(), "First launch takes ownership");
+
+        // Mutexes are recursive on the owning thread. Launch on another thread
+        // to exercise the real named mutex, PID mapping and event.
+        void Relaunch() => RunOnStaThread(() =>
+        {
+            using var secondary = new SingleInstanceCoordinator(name);
+            Check(!secondary.TryAcquireOrActivate(), "A second launch only signals the owner");
+        });
+
+        Relaunch(); // Before the UI starts listening, even with StartMinimized.
+        using var activation = new WindowActivation(primary.ActivationRequest);
+        using var vault = new VaultService(Path.Combine(testRoot, "activation-vault.json"));
+        var payload = vault.Open();
+        payload.Settings.StartMinimized = true;
+        payload.Settings.MinimizeToTray = false;
+        payload.Settings.CloseToTray = true;
+        payload.Settings.AlwaysOnTop = true;
+        vault.Save(payload);
+        using var form = new MainForm(vault, payload, startMinimized: false) { Opacity = 0 };
+        activation.Attach(form);
+        form.Show();
+
+        void ExpectRestored(FormWindowState state)
+        {
+            var deadline = Environment.TickCount64 + 5_000;
+            do
+            {
+                Application.DoEvents();
+                if (form.Visible && form.ShowInTaskbar && form.WindowState == state)
+                {
+                    Check(form.TopMost, "Activation preserves the always-on-top preference");
+                    return;
+                }
+
+                Thread.Sleep(1);
+            } while (Environment.TickCount64 < deadline);
+
+            throw new TimeoutException($"Duplicate launch did not restore the {state} window");
+        }
+
+        ExpectRestored(FormWindowState.Normal);
+        form.WindowState = FormWindowState.Maximized;
+        Application.DoEvents();
+        form.WindowState = FormWindowState.Minimized;
+        Application.DoEvents();
+        Equal(FormWindowState.Minimized, form.WindowState, "Minimized on the taskbar");
+        Relaunch();
+        ExpectRestored(FormWindowState.Maximized);
+
+        payload.Settings.MinimizeToTray = true;
+        form.WindowState = FormWindowState.Minimized;
+        Application.DoEvents();
+        Check(!form.Visible && !form.ShowInTaskbar, "Minimized to the tray");
+        Relaunch();
+        ExpectRestored(FormWindowState.Maximized);
+
+        form.WindowState = FormWindowState.Normal;
+        payload.Settings.LockOnMinimize = true;
+        form.Close();
+        Application.DoEvents();
+        Check(!form.Visible && !form.ShowInTaskbar && !vault.IsOpen, "Locked in tray");
+        Relaunch();
+        ExpectRestored(FormWindowState.Normal);
+        Check(!vault.IsOpen, "Restoring the window must not unlock the vault");
+    }
+
+    private static void TestSingleInstanceOwnershipCanTransfer()
+    {
+        var name = @"Local\AuthenticatorDesk.RestartTest." + Guid.NewGuid().ToString("N");
+        using var retained = new Mutex(false, name);
+        using (var first = new SingleInstanceCoordinator(name))
+        {
+            Check(first.TryAcquireOrActivate(), "An unowned mutex allows startup");
+        }
+
+        RunOnStaThread(() =>
+        {
+            using var replacement = new SingleInstanceCoordinator(name);
+            Check(replacement.TryAcquireOrActivate(), "Restart takes ownership despite a retained handle");
+        });
+
+        RunOnStaThread(() => Check(retained.WaitOne(0), "Crash simulation owns the mutex"));
+        using var recovered = new SingleInstanceCoordinator(name);
+        Check(recovered.TryAcquireOrActivate(), "An abandoned mutex allows recovery");
     }
 
     private static void TestWindowLayoutPreferences(string testRoot)

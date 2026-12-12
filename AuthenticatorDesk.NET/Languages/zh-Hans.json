@@ -18,7 +18,6 @@
     "About.ViewLicense": "查看 GNU GPL",
     "About.WinAuthAttribution": "本程序包含并修改了 Colin Mackie 创建的 WinAuth 的部分代码（Copyright © 2010–2017），依据 GNU GPL 第 3 版或更高版本使用。",
     "About.ProjectRepository": "GitHub 仓库",
-    "App.AlreadyRunning": "AuthenticatorDesk 已在运行，请从系统托盘打开。",
     "AuthenticatorCard.Error.InvalidSecret": "密钥无效",
     "AuthenticatorCard.GenerateNext": "生成下一个",
     "AuthenticatorCard.Menu.Delete": "删除",

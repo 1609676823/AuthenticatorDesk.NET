@@ -18,7 +18,6 @@
     "About.ViewLicense": "GNU GPL を表示",
     "About.WinAuthAttribution": "Colin Mackie が作成した WinAuth（Copyright © 2010–2017）の一部を GNU GPL バージョン 3 以降に基づいて含み、改変しています。",
     "About.ProjectRepository": "GitHub リポジトリ",
-    "App.AlreadyRunning": "AuthenticatorDesk はすでに実行されています。システムトレイから開きます。",
     "AuthenticatorCard.Error.InvalidSecret": "無効なシークレット",
     "AuthenticatorCard.GenerateNext": "次のコードを生成",
     "AuthenticatorCard.Menu.Delete": "削除",

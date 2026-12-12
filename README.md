@@ -59,6 +59,8 @@ telemetry client, synchronization service, or network time synchronization.
 - System, light, dark, and Windows high-contrast-aware appearance.
 - Tray operation, start-minimized behavior, always-on-top, remembered window
   layout, and optional Windows startup registration.
+- Launching the app again brings the existing window to the foreground without
+  unlocking the vault.
 - Ten built-in languages plus validated external UTF-8 JSON language packs.
 
 ## Authenticator types

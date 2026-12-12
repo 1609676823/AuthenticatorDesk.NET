@@ -18,7 +18,6 @@
     "About.ViewLicense": "View GNU GPL",
     "About.WinAuthAttribution": "Includes and adapts portions of WinAuth, created by Colin Mackie (Copyright © 2010–2017), under GNU GPL v3 or later.",
     "About.ProjectRepository": "GitHub repository",
-    "App.AlreadyRunning": "AuthenticatorDesk is already running. Open it from the system tray.",
     "AuthenticatorCard.Error.InvalidSecret": "Invalid secret",
     "AuthenticatorCard.GenerateNext": "Generate next",
     "AuthenticatorCard.Menu.Delete": "Delete",
