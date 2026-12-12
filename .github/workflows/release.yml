@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       deployment-mode:
-        description: Deployment mode (already published stable assets are preserved)
+        description: Windows mode + Windows Portable (needs .NET 10 Desktop; published stable assets are preserved)
         type: choice
         default: repository-default
         options:

@@ -57,7 +57,7 @@ gh() {
 export -f gh
 
 # All gh calls are mocked. These tests never upload, delete, or move real GitHub assets/tags.
-for scenario in nightly_new nightly_existing nightly_immutable nightly_wrong_channel upload_failure ref_failure api_failure stable_new stable_without_tag stable_published stable_draft stable_wrong_channel stable_moved_tag invalid_tag checksum_failure force_stable_existing force_stable_draft force_stable_new force_stable_without_tag force_stable_immutable force_stable_wrong_channel force_stable_upload_failure force_stable_ref_failure force_stable_assets_failure force_stable_delete_failure force_stable_publish_failure force_stable_schedule force_stable_push invalid_force; do
+for scenario in nightly_new nightly_existing nightly_immutable nightly_wrong_channel upload_failure ref_failure api_failure stable_new stable_without_tag stable_published stable_draft stable_wrong_channel stable_moved_tag invalid_tag checksum_failure invalid_portable_mode invalid_portable_platform force_stable_existing force_stable_draft force_stable_new force_stable_without_tag force_stable_immutable force_stable_wrong_channel force_stable_upload_failure force_stable_ref_failure force_stable_assets_failure force_stable_delete_failure force_stable_publish_failure force_stable_schedule force_stable_push invalid_force; do
   export MOCK_CASE="$scenario" GH_REPO='example/repository'
   export RELEASE_COMMIT='1111111111111111111111111111111111111111'
   export RELEASE_CHANNEL='nightly' RELEASE_TAG='v0.1.0-nightly'
@@ -75,10 +75,22 @@ for scenario in nightly_new nightly_existing nightly_immutable nightly_wrong_cha
   export MOCK_LOG="$case_dir/gh.log" GITHUB_STEP_SUMMARY="$case_dir/summary.txt"
   export GITHUB_SERVER_URL='https://github.com'
   : > "$MOCK_LOG"
-  printf 'test package\n' > "$case_dir/artifacts/AuthenticatorDesk-$RELEASE_TAG-win-x64-self-contained.zip"
-  printf 'portable package\n' > "$case_dir/artifacts/AuthenticatorDesk-$RELEASE_TAG-win-portable-framework-dependent.zip"
+  # Use the full default matrix, including exactly one Windows Portable ZIP.
+  packages=()
+  for mode in self-contained framework-dependent; do
+    for arch in x64 arm64 x86; do
+      packages+=("AuthenticatorDesk-$RELEASE_TAG-win-$arch-$mode.zip")
+    done
+  done
+  portable='win-portable-framework-dependent'
+  case "$scenario" in
+    invalid_portable_mode) portable='win-portable-self-contained' ;;
+    invalid_portable_platform) portable='portable-framework-dependent' ;;
+  esac
+  packages+=("AuthenticatorDesk-$RELEASE_TAG-$portable.zip")
+  for file in "${packages[@]}"; do printf '%s\n' "$file" > "$case_dir/artifacts/$file"; done
   printf 'test notes\n' > "$case_dir/artifacts/release-notes.md"
-  (cd "$case_dir/artifacts"; sha256sum --text "AuthenticatorDesk-$RELEASE_TAG-win-x64-self-contained.zip" "AuthenticatorDesk-$RELEASE_TAG-win-portable-framework-dependent.zip" > SHA256SUMS.txt)
+  (cd "$case_dir/artifacts"; sha256sum --text "${packages[@]}" > SHA256SUMS.txt)
   if [[ "$scenario" == 'checksum_failure' ]]; then
     printf 'corruption\n' >> "$case_dir/artifacts/AuthenticatorDesk-$RELEASE_TAG-win-x64-self-contained.zip"
   fi
@@ -90,6 +102,8 @@ for scenario in nightly_new nightly_existing nightly_immutable nightly_wrong_cha
     *) [[ "$status" != 0 ]] ;;
   esac
   case "$scenario" in
+    invalid_portable_mode|invalid_portable_platform)
+      [[ ! -s "$MOCK_LOG" ]] ;;
     nightly_new)
       grep -q '^release create .*--draft --prerelease --latest=false' "$MOCK_LOG"
       grep -q '^api --method POST .* -f ref=refs/tags/v0.1.0-nightly -f sha=111' "$MOCK_LOG"
@@ -149,7 +163,7 @@ for scenario in nightly_new nightly_existing nightly_immutable nightly_wrong_cha
       ! grep -q '^release \|^api --method ' "$MOCK_LOG" ;;
   esac
   if [[ "$status" == 0 && "$scenario" != 'stable_published' ]]; then
-    grep -q '^release upload .*win-x64-self-contained.zip .*win-portable-framework-dependent.zip SHA256SUMS.txt --clobber$' "$MOCK_LOG"
+    grep -Fxq "release upload $RELEASE_TAG ${packages[*]} SHA256SUMS.txt --clobber" "$MOCK_LOG"
   fi
   printf 'PASS %s\n' "$scenario"
 done

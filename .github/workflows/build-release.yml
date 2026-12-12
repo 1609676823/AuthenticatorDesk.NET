@@ -12,7 +12,7 @@ on:
           - nightly
           - stable
       deployment-mode:
-        description: Deployment mode (repository-default reads .github/release-settings.psd1)
+        description: Windows deployment mode + Windows Portable (AnyCPU DLL, requires .NET 10 Desktop)
         type: choice
         default: repository-default
         options:
@@ -28,7 +28,7 @@ on:
         required: true
         type: string
       deployment-mode:
-        description: self-contained, framework-dependent, both, or repository-default
+        description: Mode for per-architecture Windows ZIPs; Windows Portable is always framework-dependent
         type: string
         default: repository-default
       source-ref:
@@ -56,7 +56,7 @@ jobs:
   # 本流程不查询已发布的 Release，也不因已有标签/Artifact 跳过构建。
   # 此层负责构建并上传 Artifact；是否继续发布到 Releases，由上层发布工作流决定。
   build:
-    name: Test and package Windows x86, x64, ARM64, and portable
+    name: Test and package Windows x64, ARM64, x86 and Windows Portable (AnyCPU DLL)
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:

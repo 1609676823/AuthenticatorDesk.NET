@@ -263,8 +263,10 @@ complete right-to-left layout support is not yet claimed.
 
 ### Published binary
 
-GitHub Actions builds ZIP packages for Windows x86, x64 and ARM64 (self-contained
-by default), plus a portable package requiring the Desktop Runtime. See the
+All packages are **Windows only**. By default, GitHub Actions creates seven ZIPs:
+self-contained and framework-dependent builds for x64, ARM64 and x86, plus
+one Windows Portable build. For a typical Intel/AMD 64-bit PC, choose
+`win-x64-self-contained` to run without installing .NET. See the
 [release workflow guide](.github/WORKFLOWS.md). No installer, automatic updater or
 code-signing configuration is provided. When a maintainer publishes a binary archive:
 
@@ -278,16 +280,12 @@ code-signing configuration is provided. When a maintainer publishes a binary arc
 6. Open **Settings → Security** and choose a protection mode appropriate for
    your threat model before adding important accounts.
 
-Runtime requirements depend on whether that specific release is
-framework-dependent or self-contained. Check its release notes rather than
-assuming that the .NET runtime is bundled.
-
-The portable package also includes `AuthenticatorDesk.exe` for double-click
-launch after full extraction. Its main DLL remains AnyCPU, while the EXE matches
-the build SDK platform and architecture (currently Windows x64 in GitHub Actions);
-the EXE is not CPU-independent. `Start-AuthenticatorDesk.cmd` or
-`dotnet AuthenticatorDesk.dll` is available as a fallback. All portable launch
-methods require the .NET 10 Windows Desktop Runtime matching the process architecture.
+All `framework-dependent` ZIPs need the .NET 10 Windows Desktop Runtime for the
+process architecture. **Windows Portable** (`win-portable-framework-dependent`)
+matches Visual Studio's Portable target: the main DLL is AnyCPU, but the bundled
+EXE matches the build SDK (currently x64 in CI). For another Windows architecture,
+use `Start-AuthenticatorDesk.cmd` or `dotnet AuthenticatorDesk.dll` with that
+architecture's `dotnet`. Windows Forms does not run natively on Linux or macOS.
 
 ### CET startup compatibility
 

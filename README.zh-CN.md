@@ -227,8 +227,9 @@ AuthenticatorDesk 优先采用便携式目录结构，而不是以安装器为�
 
 ### 已发布的二进制文件
 
-仓库提供 GitHub Actions 构建与 ZIP 打包流程，默认生成 Windows x86、x64、ARM64
-self-contained 包和需要桌面运行时的 portable 包，详见[发布任务说明](.github/WORKFLOWS.md)。
+所有包**仅支持 Windows**。GitHub Actions 默认生成 7 个 ZIP：x64、ARM64、x86
+各有自包含版和框架依赖版，另有一个 Windows 可移植版。普通 Intel / AMD 64 位电脑
+推荐选择 `win-x64-self-contained`，无需预装 .NET。详见[发布任务说明](.github/WORKFLOWS.md)。
 项目尚未提供安装器、自动更新器或代码签名配置。维护者发布二进制压缩包后：
 
 1. 按该版本说明校验压缩包及其 checksum 或签名。
@@ -238,14 +239,11 @@ self-contained 包和需要桌面运行时的 portable 包，详见[发布任务
 5. 首次启动时，如果可执行文件目录不可写，请选择可写的数据目录。
 6. 添加重要账户前，打开**设置 → 安全**并根据威胁模型选择合适的保护方式。
 
-运行时要求取决于该版本究竟是 framework-dependent 还是 self-contained。应查看
-具体版本说明，不要默认其中已经包含 .NET 运行时。
-
-portable 包同样包含 `AuthenticatorDesk.exe`，完整解压后即可双击启动。主 DLL 保持
-AnyCPU，EXE 对应构建 SDK 的平台和架构（当前 GitHub Actions 为 Windows x64），
-EXE 本身不跨 CPU 通用。也可使用 `Start-AuthenticatorDesk.cmd` 或
-`dotnet AuthenticatorDesk.dll` 作为备用启动方式。以上 portable 启动方式均需要
-与进程架构对应的 .NET 10 Windows Desktop Runtime。
+所有 `framework-dependent` 包都需要预装与进程架构匹配的 .NET 10 Windows Desktop Runtime。
+**Windows 可移植版**（`win-portable-framework-dependent`）对应 VS 的“可移植”目标：
+主 DLL 是 AnyCPU，但 EXE 与构建 SDK 的架构相同（当前 CI 为 x64）。要在其他 Windows
+架构上运行，请使用对应架构的 `dotnet`，通过 `Start-AuthenticatorDesk.cmd` 或
+`dotnet AuthenticatorDesk.dll` 启动。Windows Forms 不支持在 Linux 或 macOS 上原生运行。
 
 ### CET 启动兼容
 

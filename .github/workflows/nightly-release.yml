@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       deployment-mode:
-        description: Deployment mode (portable EXE always requires the Desktop Runtime)
+        description: Windows deployment mode + Windows Portable (AnyCPU DLL, requires .NET 10 Desktop)
         type: choice
         default: repository-default
         options:

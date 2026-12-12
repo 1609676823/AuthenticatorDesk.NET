@@ -12,6 +12,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+function Get-PublishHeaders([string]$Path) {
+    $stream = [System.IO.File]::OpenRead($Path)
+    try { [System.Reflection.PortableExecutable.PEHeaders]::new($stream) }
+    finally { $stream.Dispose() }
+}
+
 $settings = Import-PowerShellDataFile -LiteralPath $SettingsPath
 if ($DeploymentMode -eq 'repository-default') { $DeploymentMode = $settings.DeploymentMode }
 if ($DeploymentMode -notin @('self-contained', 'framework-dependent', 'both')) {
@@ -46,13 +53,15 @@ $scratchRoot = Join-Path $outputPath ('publish-' + [guid]::NewGuid().ToString('N
 New-Item -ItemType Directory -Path $scratchRoot | Out-Null
 $modes = if ($DeploymentMode -eq 'both') { @('self-contained', 'framework-dependent') } else { @($DeploymentMode) }
 $packages = @(
-    foreach ($runtime in $runtimes) {
-        foreach ($mode in $modes) { @{ Runtime = $runtime; Mode = $mode } }
+    foreach ($mode in $modes) {
+        foreach ($runtime in $runtimes) { @{ Runtime = $runtime; Mode = $mode } }
     }
+    # win-portable is a stable ZIP label, not a .NET RID. Add it once, even in 'both' mode.
     if ($settings.IncludePortable) { @{ Runtime = 'win-portable'; Mode = 'framework-dependent' } }
 )
 $checksumLines = @()
 $tableRows = @()
+$portableNote = ''
 
 foreach ($package in $packages) {
     $runtime = $package.Runtime
@@ -112,9 +121,32 @@ foreach ($package in $packages) {
     if (!$selfContained -and (Test-Path -LiteralPath (Join-Path $publishDirectory 'coreclr.dll'))) {
         throw 'A framework-dependent package unexpectedly contains the runtime.'
     }
-    $launch = if ($portable) { 'AuthenticatorDesk.exe (or Start-AuthenticatorDesk.cmd / dotnet AuthenticatorDesk.dll)' } else { 'AuthenticatorDesk.exe' }
-    $requirement = if ($selfContained) { 'Included / 已附带 .NET 10 Windows Desktop Runtime' } else { 'Install / 需安装 .NET 10 Windows Desktop Runtime for the selected dotnet/process architecture' }
+    # Read the actual apphost: the portable EXE can differ from the machine running PowerShell.
+    $exe = Get-PublishHeaders (Join-Path $publishDirectory 'AuthenticatorDesk.exe')
+    $arch = switch ($exe.CoffHeader.Machine) {
+        'Amd64' { 'x64' }
+        'Arm64' { 'ARM64' }
+        'I386'  { 'x86' }
+        default { throw "Unsupported Windows apphost: $($exe.CoffHeader.Machine)" }
+    }
+    if (!$portable -and $runtime -ne "win-$arch") { throw "Expected $runtime but got a $arch EXE." }
+    $target = "Windows $arch"
+    $requirement = if ($selfContained) { 'Included / 已内置' } else { 'Required / 需预装' }
     if ($portable) {
+        $dll = Get-PublishHeaders (Join-Path $publishDirectory 'AuthenticatorDesk.dll')
+        $flags = $dll.CorHeader.Flags
+        if ($dll.CoffHeader.Machine -ne 'I386' -or
+            !$flags.HasFlag([System.Reflection.PortableExecutable.CorFlags]::ILOnly) -or
+            $flags.HasFlag([System.Reflection.PortableExecutable.CorFlags]::Requires32Bit)) {
+            throw 'Windows Portable requires an AnyCPU main DLL.'
+        }
+        $target = "Windows Portable (AnyCPU DLL / $arch EXE)"
+        $portableNote = @"
+Windows Portable: the $arch EXE needs the $arch Desktop Runtime. The AnyCPU DLL still requires Windows Forms.
+Windows 可移植版：$arch EXE 需预装 $arch 桌面运行时。仅主 DLL 是 AnyCPU，不支持 Linux 或 macOS。
+For another Windows architecture, use Start-AuthenticatorDesk.cmd or dotnet AuthenticatorDesk.dll with the matching .NET 10 Desktop Runtime.
+在其他 Windows 架构上，请用对应架构的 .NET 10 桌面运行时，通过 Start-AuthenticatorDesk.cmd 或 dotnet AuthenticatorDesk.dll 启动。
+"@
         # Alternative for running the AnyCPU DLL with the desired dotnet architecture on PATH.
         $launcher = @'
 @echo off
@@ -124,24 +156,19 @@ if errorlevel 1 pause
         [System.IO.File]::WriteAllText((Join-Path $publishDirectory 'Start-AuthenticatorDesk.cmd'), ($launcher -replace '\r?\n', "`r`n") + "`r`n", [System.Text.Encoding]::ASCII)
     }
     @"
-$ReleaseTag — $runtime — $mode
+$ReleaseTag — $target — $mode
 
 Windows only / 仅支持 Windows。Extract every file / 请完整解压全部文件。
 Open the extracted $packageDirectoryName folder to start the application.
 解压后进入 $packageDirectoryName 文件夹启动程序。
-Start / 启动: $launch
-Runtime / 运行时: $requirement
+Start / 启动: AuthenticatorDesk.exe
+.NET 10 Windows Desktop Runtime: $requirement
+$(if ($portable) { $portableNote })
 Application version / 程序版本: $appVersion
 Build version / 构建版本: $Version
 Source commit / 源码提交: $SourceCommit
 Source / 对应源码: https://github.com/1609676823/AuthenticatorDesk.NET/tree/$SourceCommit
 
-Portable DLLs do not make WinForms cross-platform. Linux, macOS and Windows ARM32 are not supported.
-可移植 DLL 仍依赖 Windows；Linux、macOS、Windows ARM32 不受支持。
-The portable EXE matches the build SDK's architecture; it requires the matching Desktop Runtime.
-可移植包中的 EXE 与构建 SDK 的架构一致，需要安装对应架构的桌面运行时。
-To use the portable DLL with another Windows architecture, use Start-AuthenticatorDesk.cmd or dotnet AuthenticatorDesk.dll with that architecture's dotnet.
-如需用其他 Windows 架构运行可移植 DLL，请通过相应架构的 dotnet 使用 Start-AuthenticatorDesk.cmd 或 dotnet AuthenticatorDesk.dll。
 Use a Windows version supported by .NET 10. / 请使用 .NET 10 支持的 Windows 版本。
 All ZIPs are folder deployments and are unsigned. Keep Languages and all license/attribution files.
 所有 ZIP 都是文件夹部署，未进行代码签名。请保留 Languages 及全部许可证与归属声明。
@@ -154,7 +181,7 @@ Back up your vault and preserve your selected data directory and AuthenticatorDe
     Compress-Archive -LiteralPath $publishDirectory -DestinationPath $archivePath -CompressionLevel Optimal -Force
     $hash = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
     $checksumLines += "$hash  $archiveName"
-    $tableRows += "| $archiveName | $requirement | $launch |"
+    $tableRows += "| $archiveName | $target | $requirement |"
 }
 
 # This file is the authoritative asset list; publish-release.sh uploads only the verified entries.
@@ -175,18 +202,18 @@ $ReleaseTag ($Channel)
 - Source ZIP / 源码压缩包: https://github.com/1609676823/AuthenticatorDesk.NET/archive/$SourceCommit.zip
 - Signing / 签名状态: Unsigned / 未进行代码签名
 
-| Package / 下载包 | Runtime / 运行时要求 | Start / 启动方式 |
+Windows only. Self-contained ZIPs include .NET. Framework-dependent ZIPs require a matching .NET 10 Windows Desktop Runtime.
+仅支持 Windows。自包含版（self-contained）自带 .NET；轻量版（framework-dependent）需预装对应架构的 .NET 10 桌面运行时。
+
+| Package / 下载包 | Target / 目标 | .NET 10 Windows Desktop Runtime |
 | --- | --- | --- |
 $($tableRows -join "`n")
 
-Extract the complete ZIP. Self-contained packages include .NET; framework-dependent and portable packages require .NET 10 Windows Desktop Runtime.
-请完整解压：self-contained 包附带运行时；framework-dependent 和可移植包需要安装 .NET 10 Windows Desktop Runtime。
-Each ZIP contains one top-level folder named AuthenticatorDesk. Open that folder to start the application.
-每个 ZIP 内都只有一个名为 AuthenticatorDesk 的顶级文件夹；解压后进入该文件夹启动程序。
-Windows only. Portable packages contain an AnyCPU DLL and an EXE matching the build SDK's architecture; the EXE requires the matching Desktop Runtime.
-仅支持 Windows；可移植包包含 AnyCPU DLL 及与构建 SDK 架构一致的 EXE，运行 EXE 需要对应架构的桌面运行时。
-For another Windows architecture, use the portable CMD/DLL with that architecture's dotnet. Keep Languages and all license/attribution files.
-其他 Windows 架构可使用相应架构的 dotnet 启动可移植包中的 CMD/DLL。请保留 Languages 及全部许可证与归属声明。
+Extract the entire ZIP and run AuthenticatorDesk/AuthenticatorDesk.exe. Keep Languages and all license/attribution files.
+请完整解压，运行 AuthenticatorDesk/AuthenticatorDesk.exe。请保留 Languages 及全部许可证和归属声明。
+
+$portableNote
+
 Back up your vault and preserve your selected data directory and AuthenticatorDesk.paths.json when upgrading.
 升级前请备份保险库，保留所选数据目录和 AuthenticatorDesk.paths.json 路径配置。
 SHA256SUMS.txt verifies all packages. Normal runs preserve published stable assets; manual force publication replaces assets, build notes, and the source tag.
